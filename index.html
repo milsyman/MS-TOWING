@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Tow Location Share</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    body { font-family: Arial; text-align: center; padding: 40px; }
+    button { padding: 15px 25px; font-size: 18px; background: #007bff; color: white; border: none; border-radius: 10px; }
+    #status { margin-top: 20px; font-size: 16px; }
+  </style>
+</head>
+<body>
+  <h2>Share Your Location for Tow Service</h2>
+  <p>Tap the button below so we can find you quickly.</p>
+  <button onclick="sendLocation()">Share My Location</button>
+  <div id="status"></div>
+
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
+
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyAgsss6WKIPj_dfjWC_W3oViKF4iTPbw6Q",
+  authDomain: "ms-towing.firebaseapp.com",
+  projectId: "ms-towing",
+  storageBucket: "ms-towing.firebasestorage.app",
+  messagingSenderId: "983593521689",
+  appId: "1:983593521689:web:2d37b648199b684cf99088",
+  measurementId: "G-2WY9J3LB5Z"
+};
+
+firebase.initializeApp(firebaseConfig);
+const database = firebase.database();
+
+async function getAddress(lat, lon) {
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}`);
+    const data = await res.json();
+    return data.display_name || `${lat}, ${lon}`;
+  } catch (e) {
+    return `${lat}, ${lon}`;
+  }
+}
+
+async function sendLocation() {
+  if (!navigator.geolocation) {
+    document.getElementById('status').innerText = "Geolocation not supported.";
+    return;
+  }
+
+  navigator.geolocation.getCurrentPosition(async function(position) {
+    const lat = position.coords.latitude;
+    const lon = position.coords.longitude;
+    const address = await getAddress(lat, lon);
+
+    document.getElementById('status').innerText = "Location captured. Sending...";
+
+    const existing = JSON.parse(localStorage.getItem('tow_locations') || '[]');
+    existing.push({ lat, lon, address, time: new Date().toISOString() });
+    localStorage.setItem('tow_locations', JSON.stringify(existing));
+
+    const newRef = database.ref('locations').push();
+    newRef.set({ lat, lon, address, time: new Date().toISOString() });
+
+    document.getElementById('status').innerText = "Location sent successfully!";
+  }, function() {
+    document.getElementById('status').innerText = "Location permission denied.";
+  });
+}
+</script>
+</body>
+</html>
+
+
+<!-- DASHBOARD (Leaflet version, multiple pins) -->
+
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Tow Dashboard</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    body { font-family: Arial; }
+    #map { height: 90vh; width: 100%; }
+    #error { color: red; padding: 10px; }
+  </style>
+</head>
+<body>
+  <h2>Live Tow Requests</h2>
+  <div id="error"></div>
+  <div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+let map = L.map('map').setView([44.5, -89.5], 7);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
+
+let markers = [];
+function clearMarkers() { markers.forEach(m => map.removeLayer(m)); markers = []; }
+
+function loadLocations() {
+  database.ref('locations').once('value', snapshot => {
+    clearMarkers();
+    const data = snapshot.val() || {};
+    Object.values(data).forEach(loc => {
+      if (!loc.lat || !loc.lon) return;
+      const marker = L.marker([Number(loc.lat), Number(loc.lon)]).addTo(map);
+      if (loc.address) marker.bindPopup(loc.address);
+      markers.push(marker);
+    });
+    if (markers.length > 0) map.fitBounds(L.featureGroup(markers).getBounds());
+  });
+}
+
+loadLocations();
+setInterval(loadLocations, 5000);
+</script>
+
+</body>
+</html>
